@@ -50,6 +50,8 @@ const orderSchema = new mongoose.Schema({
   payment: {
     // "simulated" until a payment gateway is connected; "cod" is collected on delivery
     status: { type: String, enum: ["simulated", "cod", "pending", "paid", "refunded"], default: "simulated" },
+    // UPI transaction id (UTR) the buyer entered after scanning the checkout QR code
+    reference: { type: String, maxlength: 40 },
   },
   address: {
     name: { type: String, required: true },

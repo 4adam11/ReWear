@@ -78,7 +78,11 @@ const OrderCard = ({ order, onUpdate }) => {
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={status} />
           {rental && <span className="text-xs text-muted">Rental</span>}
-          <span className="text-xs text-muted">· {PAYMENT[order.paymentMethod]}</span>
+          <span className="text-xs text-muted">
+            · {PAYMENT[order.paymentMethod]}
+            {order.paymentMethod === "upi" && order.payment?.status === "pending" ? ", payment being checked" : ""}
+            {order.paymentMethod === "upi" && order.payment?.status === "paid" ? ", paid" : ""}
+          </span>
         </div>
 
         {status === "refunded" ? (

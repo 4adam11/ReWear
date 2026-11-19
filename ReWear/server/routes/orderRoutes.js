@@ -214,6 +214,18 @@ router.post("/", protect, orderLimiter, async (req, res) => {
     return res.status(400).json({ message: "Invalid payment method" });
   }
 
+  // UPI is paid by QR code before ordering; the buyer sends the 12-digit transaction id (UTR)
+  let upiRef;
+  if (paymentMethod === "upi") {
+    upiRef = typeof req.body.upiRef === "string" ? req.body.upiRef.trim() : "";
+    if (!/^\d{12}$/.test(upiRef)) {
+      return res.status(400).json({ message: "Enter the 12-digit UPI transaction ID from your payment receipt" });
+    }
+    if (await Order.exists({ "payment.reference": upiRef })) {
+      return res.status(409).json({ message: "That UPI transaction ID was already used for another order" });
+    }
+  }
+
   const code = readPromo(req.body);
   if (code && !(code in PROMO_CODES)) {
     return res.status(400).json({ message: "Invalid promo code" });
@@ -274,7 +286,9 @@ router.post("/", protect, orderLimiter, async (req, res) => {
         promoCode: share ? code : undefined,
         total: groupSubtotal - share,
         paymentMethod,
-        payment: { status: paymentMethod === "cod" ? "cod" : "simulated" },
+        payment: paymentMethod === "upi"
+          ? { status: "pending", reference: upiRef } // an admin confirms it once the money shows up
+          : { status: paymentMethod === "cod" ? "cod" : "simulated" },
         address,
         status: "confirmed",
         timeline: [{ status: "confirmed", by: "buyer" }],

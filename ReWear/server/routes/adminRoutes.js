@@ -522,4 +522,34 @@ router.get("/orders", async (req, res) => {
   res.json(orders);
 });
 
+//
+// CONFIRM A UPI PAYMENT: the money arrived in the UPI account, so every order from that
+// checkout (one per seller, one payment) is marked paid
+//
+router.patch("/orders/:id/confirm-payment", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Order not found" });
+
+  const order = await Order.findById(req.params.id);
+  if (!order) return res.status(404).json({ message: "Order not found" });
+  if (order.paymentMethod !== "upi" || order.payment?.status !== "pending") {
+    return res.status(400).json({ message: "Only UPI payments waiting for a check can be confirmed" });
+  }
+
+  const filter = order.checkoutId ? { checkoutId: order.checkoutId } : { _id: order._id };
+  await Order.updateMany(
+    { ...filter, paymentMethod: "upi", "payment.status": "pending" },
+    { $set: { "payment.status": "paid" } }
+  );
+
+  notify(order.user, {
+    type: "payment_confirmed",
+    title: "UPI payment received",
+    message: `We've confirmed your payment (UPI ref ${order.payment.reference}).`,
+    link: "/orders",
+  });
+  logAdmin(req.user, "confirm_upi_payment", "order", order._id, `Confirmed UPI payment ${order.payment.reference} for order #${order._id.toString().slice(-6).toUpperCase()}`);
+
+  res.json(await Order.find(filter).select("_id payment").lean());
+});
+
 export default router;

@@ -33,6 +33,7 @@ const OrderSuccess = () => {
         <p className="mt-2 text-[15px] text-muted">
           {itemCount} item{itemCount > 1 ? "s" : ""} · {money(total)}
           {state.paymentMethod === "cod" ? " · Pay on delivery" : ""}
+          {state.paymentMethod === "upi" ? " · Paid by UPI, we're checking the payment" : ""}
           {orders.length > 1 ? ` · split into ${orders.length} orders, one per seller` : ""}
         </p>
 

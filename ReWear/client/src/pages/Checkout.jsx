@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { format, parseISO } from "date-fns";
-import { Banknote, CreditCard, Smartphone, Lock } from "lucide-react";
+import { Banknote, CreditCard, Smartphone, Lock, Copy } from "lucide-react";
 
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
@@ -12,11 +12,14 @@ import { money } from "../utils/format";
 import API from "../utils/api";
 import usePageTitle from "../hooks/usePageTitle";
 import { playMilestone, preloadMilestone } from "../components/ui/Milestone";
+import UpiQr from "../components/UpiQr";
+import { UPI_ID, upiLink, isUtr } from "../utils/upi";
+import { toast } from "../utils/feedback";
 
 const PAYMENT_OPTIONS = [
   { id: "cod", label: "Cash on delivery", note: "Pay the courier when it arrives", icon: Banknote },
-  // Enabled once the payment gateway is connected
-  { id: "upi", label: "UPI", note: "Coming soon", icon: Smartphone, disabled: true },
+  { id: "upi", label: "UPI", note: "Scan a QR code with Google Pay, PhonePe, Paytm or any UPI app", icon: Smartphone },
+  // Enabled once a payment gateway is connected
   { id: "card", label: "Debit or credit card", note: "Coming soon", icon: CreditCard, disabled: true },
 ];
 
@@ -68,6 +71,8 @@ const Checkout = () => {
   const [promoMessage, setPromoMessage] = useState("");
   const [quote, setQuote] = useState(null);
   const [paymentMethod, setPaymentMethod] = useState("cod");
+  const [utr, setUtr] = useState("");
+  const [utrError, setUtrError] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
@@ -174,6 +179,13 @@ const Checkout = () => {
       return;
     }
 
+    if (paymentMethod === "upi" && !isUtr(utr)) {
+      setUtrError("Enter the 12-digit UPI transaction ID from your payment receipt");
+      setError("Pay with UPI first, then enter the transaction ID");
+      document.getElementById("upi-ref")?.focus();
+      return;
+    }
+
     try {
       setLoading(true);
       setError("");
@@ -185,6 +197,7 @@ const Checkout = () => {
           items: toOrderItems(items),
           promoCode: appliedPromo,
           paymentMethod,
+          ...(paymentMethod === "upi" && { upiRef: utr.trim() }),
           address: {
             name: address.name.trim(),
             phone: address.phone.replace(/\s/g, ""),
@@ -321,6 +334,60 @@ const Checkout = () => {
                 );
               })}
             </div>
+
+            {paymentMethod === "upi" && (
+              <div className="mt-4 rounded-sm border border-line bg-paper p-4 flex flex-col sm:flex-row gap-5 items-center sm:items-start">
+                {quote ? (
+                  <UpiQr amount={total} />
+                ) : (
+                  <div className="w-[226px] h-[226px] grid place-items-center rounded-sm border border-line bg-white text-xs text-faint">Working out the total…</div>
+                )}
+                <ol className="flex-1 min-w-0 w-full flex flex-col gap-3 text-sm">
+                  <li>
+                    <span className="font-semibold">1. Scan and pay {money(total)}</span>
+                    <span className="block text-muted">Open any UPI app and scan the code; the amount fills in by itself. Apply any promo code before you pay.</span>
+                    <a href={upiLink(total)} className="sm:hidden btn btn-outline mt-2 w-full">Open my UPI app</a>
+                  </li>
+                  <li>
+                    <span className="block text-muted">Or pay to this UPI ID</span>
+                    <span className="mt-1 inline-flex items-center gap-2 max-w-full">
+                      <span className="font-mono text-[13px] text-ink break-all">{UPI_ID}</span>
+                      <button
+                        type="button"
+                        aria-label="Copy UPI ID"
+                        className="p-1.5 rounded-sm border border-line text-brand hover:bg-cream flex-shrink-0"
+                        onClick={() =>
+                          navigator.clipboard
+                            ?.writeText(UPI_ID)
+                            .then(() => toast("UPI ID copied", "success"))
+                            .catch(() => toast("Couldn't copy. Select the UPI ID and copy it yourself.", "danger"))
+                        }
+                      >
+                        <Copy size={14} />
+                      </button>
+                    </span>
+                  </li>
+                  <li>
+                    <Field id="upi-ref" label="2. Enter the UPI transaction ID" error={utrError}>
+                      <input
+                        id="upi-ref"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        maxLength={12}
+                        value={utr}
+                        onChange={(e) => {
+                          setUtr(e.target.value.replace(/\D/g, ""));
+                          setUtrError("");
+                        }}
+                        placeholder="12 digits, called UTR or UPI Ref No."
+                        className={`${inputClass} font-mono`}
+                      />
+                    </Field>
+                    <span className="mt-1.5 block text-xs text-muted">We check the payment before the sellers ship. If no payment matches, the order is cancelled.</span>
+                  </li>
+                </ol>
+              </div>
+            )}
           </Step>
 
           <Step n="3" title="Review items">
