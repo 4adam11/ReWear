@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import axios from "axios";
 import { format, parseISO } from "date-fns";
-import { ShoppingBag, Trash2 } from "lucide-react";
+import { ShoppingBag, Trash2, AlertTriangle } from "lucide-react";
 
 import { useCart } from "../context/CartContext";
 import { useWishlist } from "../context/WishListContext";
@@ -9,6 +11,19 @@ import { thumb, PLACEHOLDER_IMAGE } from "../utils/image";
 import { categoryLabel } from "../utils/catalog";
 import { money } from "../utils/format";
 import usePageTitle from "../hooks/usePageTitle";
+import API from "../utils/api";
+
+// Why a line in the bag can't be bought any more, if it can't (needs the listing as it is now)
+const problemWith = (item, listing) => {
+  if (!listing) return "This listing has been removed";
+  if (item.mode === "rent") return ["rent", "both"].includes(listing.mode) ? null : "No longer available to rent";
+  if (listing.status === "sold") return "Sold to someone else";
+  return ["sell", "sale", "both"].includes(listing.mode) ? null : "No longer for sale";
+};
+
+// The sale price now, when it has changed since the item was added (offer prices stay as agreed)
+const newPrice = (item, listing) =>
+  listing && item.mode !== "rent" && !item.offerId && listing.price && listing.price !== getItemPrice(item) ? listing.price : null;
 
 const Cart = () => {
   usePageTitle("Your bag");
@@ -16,7 +31,27 @@ const Cart = () => {
   const { cartItems = [], removeFromCart } = useCart();
   const { wishlist, toggleWishlist } = useWishlist();
 
-  const total = cartItems.reduce((acc, item) => acc + getItemPrice(item), 0);
+  // Re-check every item against the live listing: it may have sold, been withdrawn or changed price
+  const [listings, setListings] = useState(null);
+  const ids = [...new Set(cartItems.map((i) => i._id))].join(",");
+  useEffect(() => {
+    if (!ids) return;
+    let live = true;
+    axios
+      .get(`${API}/products/by-ids?ids=${ids}`)
+      .then(({ data }) => live && setListings(new Map(data.map((p) => [p._id, p]))))
+      .catch(() => live && setListings(null));
+    return () => {
+      live = false;
+    };
+  }, [ids]);
+
+  // Until the check answers (or if it fails), every line counts as buyable; the server checks again at checkout
+  const check = (item) => (listings ? { problem: problemWith(item, listings.get(item._id)), price: newPrice(item, listings.get(item._id)) } : {});
+  const unavailable = cartItems.filter((i) => check(i).problem);
+  const buyable = cartItems.filter((i) => !check(i).problem);
+  const priceOf = (item) => check(item).price ?? getItemPrice(item);
+  const total = buyable.reduce((acc, item) => acc + priceOf(item), 0);
 
   if (cartItems.length === 0) {
     return (
@@ -45,14 +80,15 @@ const Cart = () => {
           {cartItems.map((item) => {
             const key = getCartKey(item);
             const saved = wishlist.some((p) => p._id === item._id);
+            const { problem, price } = check(item);
 
             return (
-              <li key={key} className="p-4 sm:p-5 flex gap-4">
+              <li key={key} className={`p-4 sm:p-5 flex gap-4 ${problem ? "bg-cream/60" : ""}`}>
                 <Link to={`/product/${item._id}`} className="flex-shrink-0">
                   <img
                     src={thumb(item.image || item.images?.[0], 240) || PLACEHOLDER_IMAGE}
                     alt={item.title}
-                    className="w-20 h-[100px] sm:w-24 sm:h-[120px] rounded-sm object-cover bg-cream border border-line"
+                    className={`w-20 h-[100px] sm:w-24 sm:h-[120px] rounded-sm object-cover bg-cream border border-line ${problem ? "opacity-50 grayscale" : ""}`}
                   />
                 </Link>
 
@@ -61,7 +97,7 @@ const Cart = () => {
                     <Link to={`/product/${item._id}`} className="text-[15px] font-semibold hover:text-brand line-clamp-2">
                       {item.title}
                     </Link>
-                    <p className="text-[15px] font-bold whitespace-nowrap nums">{money(getItemPrice(item))}</p>
+                    <p className={`text-[15px] font-bold whitespace-nowrap nums ${problem ? "text-muted line-through" : ""}`}>{money(priceOf(item))}</p>
                   </div>
 
                   <p className="mt-1 text-[13px] text-muted">
@@ -80,12 +116,24 @@ const Cart = () => {
                     )}
                   </p>
 
+                  {problem && (
+                    <p className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-semibold text-danger-strong">
+                      <AlertTriangle size={14} />
+                      {problem}
+                    </p>
+                  )}
+                  {!problem && price && (
+                    <p className="mt-2 text-[13px] text-warning-strong">
+                      The seller changed the price from {money(getItemPrice(item))} to {money(price)}.
+                    </p>
+                  )}
+
                   <div className="mt-auto pt-3 flex flex-wrap gap-4 text-[13px] font-semibold">
                     <button type="button" onClick={() => removeFromCart(key)} className="inline-flex items-center gap-1.5 text-muted hover:text-danger">
                       <Trash2 size={14} />
                       Remove
                     </button>
-                    {!saved && (
+                    {!saved && !problem && (
                       <button
                         type="button"
                         onClick={() => {
@@ -108,7 +156,7 @@ const Cart = () => {
           <h2 className="text-base font-bold">Price details</h2>
           <dl className="nums flex flex-col gap-2 text-sm">
             <div className="flex justify-between">
-              <dt className="text-muted">Items ({cartItems.length})</dt>
+              <dt className="text-muted">Items ({buyable.length})</dt>
               <dd>{money(total)}</dd>
             </div>
             <div className="flex justify-between">
@@ -120,9 +168,26 @@ const Cart = () => {
               <dd>{money(total)}</dd>
             </div>
           </dl>
+          {unavailable.length > 0 && (
+            <div className="rounded-sm bg-danger-tint border border-danger-line px-3 py-2.5 text-[13px] text-danger-strong">
+              {unavailable.length === 1 ? "One item" : `${unavailable.length} items`} in your bag can't be bought any more.
+              <button
+                type="button"
+                onClick={() => unavailable.forEach((i) => removeFromCart(getCartKey(i)))}
+                className="block mt-1 font-semibold underline underline-offset-2"
+              >
+                Remove {unavailable.length === 1 ? "it" : "them"}
+              </button>
+            </div>
+          )}
           <button
             type="button"
-            onClick={() => navigate("/checkout", { state: { items: cartItems } })}
+            disabled={unavailable.length > 0 || buyable.length === 0}
+            onClick={() =>
+              navigate("/checkout", {
+                state: { items: buyable.map((i) => (check(i).price ? { ...i, price: check(i).price, total: check(i).price } : i)) },
+              })
+            }
             className="btn btn-dark h-12"
           >
             Proceed to checkout

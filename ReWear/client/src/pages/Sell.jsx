@@ -418,7 +418,7 @@ const Sell = () => {
         )}
 
         {/* GRID */}
-        <div className="grid lg:grid-cols-[1.15fr_0.85fr] gap-8 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] gap-8 items-start">
 
           {/* LEFT */}
           <div className="space-y-6">

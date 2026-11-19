@@ -10,7 +10,7 @@ import {
   startOfToday,
   max as maxDate,
 } from "date-fns";
-import { ShieldCheck, Heart, Truck, RotateCcw, CreditCard, CircleCheck, Maximize2, Ruler, MessageCircle, Flag } from "lucide-react";
+import { ShieldCheck, Heart, Truck, RotateCcw, CreditCard, CircleCheck, Maximize2, Ruler, MessageCircle, Flag, Share2 } from "lucide-react";
 
 import "react-date-range/dist/styles.css";
 import "react-date-range/dist/theme/default.css";
@@ -28,6 +28,27 @@ import OfferBox from "../components/product/OfferBox";
 import SizeGuide from "../components/product/SizeGuide";
 import RecentlyViewed from "../components/explore/RecentlyViewed";
 import Lightbox from "../components/ui/Lightbox";
+import { toast } from "../utils/feedback";
+
+// Phones open the share sheet (WhatsApp, Instagram…); elsewhere the link is copied
+const shareListing = async (product) => {
+  const url = window.location.href.split("#")[0];
+  const text = `${product.title} on ReWear`;
+  if (navigator.share && window.matchMedia("(pointer: coarse)").matches) {
+    try {
+      await navigator.share({ title: text, text, url });
+    } catch {
+      // closed the share sheet: nothing to do
+    }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast.success("Link copied. Paste it anywhere to share.");
+  } catch {
+    toast.error("Couldn't copy the link. Copy it from the address bar instead.");
+  }
+};
 import usePageTitle from "../hooks/usePageTitle";
 import { RatingBadge, Stars } from "../components/ui/Stars";
 import VerifiedBadge from "../components/ui/VerifiedBadge";
@@ -376,6 +397,14 @@ const ProductDetail = () => {
                   className="w-12 h-12 rounded-full border-2 border-line bg-white flex items-center justify-center hover:border-ink"
                 >
                   <Heart size={20} className={saved ? "fill-brand text-brand" : ""} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => shareListing(product)}
+                  aria-label="Share this listing"
+                  className="w-12 h-12 rounded-full border-2 border-line bg-white flex items-center justify-center hover:border-ink"
+                >
+                  <Share2 size={19} />
                 </button>
               </div>
               <button

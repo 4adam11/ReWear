@@ -240,7 +240,8 @@ router.get("/home", async (req, res) => {
 
   const [fresh, rentals, groups] = await Promise.all([
     listQuery(Product.find(live).sort({ createdAt: -1 }).limit(10)),
-    listQuery(Product.find({ ...live, mode: { $in: ["rent", "both"] } }).sort({ createdAt: -1 }).limit(5)),
+    // More than the five shown: the home page skips rentals already shown higher up
+    listQuery(Product.find({ ...live, mode: { $in: ["rent", "both"] } }).sort({ createdAt: -1 }).limit(20)),
     // Per category: how many, a cover photo and the newest few items for its row
     Product.aggregate([
       { $match: { ...live, category: { $in: CATEGORIES } } },

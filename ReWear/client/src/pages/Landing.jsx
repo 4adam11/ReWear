@@ -5,7 +5,7 @@ import { ShieldCheck, CalendarDays, HandCoins, Truck } from "lucide-react";
 
 import API from "../utils/api";
 import { CATEGORIES } from "../utils/catalog";
-import { thumb, cardImage, cardSrcSet, photoSrcSet, PLACEHOLDER_IMAGE } from "../utils/image";
+import { HERO_PHOTOS, OCCASION_PHOTOS, editorialSrc, editorialSrcSet } from "../utils/editorial";
 import ProductCard from "../components/explore/ProductCard";
 import RecentlyViewed from "../components/explore/RecentlyViewed";
 import usePageTitle from "../hooks/usePageTitle";
@@ -73,19 +73,49 @@ const Landing = () => {
   }, []);
 
   const categories = home?.categories || {};
-  const heroLeft = categories.wedding?.cover;
-  const heroRight = categories.party?.cover || categories.designer?.cover;
-  const rows = CATEGORIES.filter((c) => categories[c.value]?.items?.length >= 2);
+
+  // No listing (or photo) shows twice on this page: each section, top to bottom, only gets what
+  // the sections above it haven't shown. A section that would end up too short takes nothing.
+  const shown = new Set();
+  const pick = (list = [], min = 1) => {
+    const out = [];
+    const mine = new Set();
+    for (const p of list) {
+      const photo = p.images?.[0];
+      if ([p._id, photo].some((k) => k && (shown.has(k) || mine.has(k)))) continue;
+      out.push(p);
+      mine.add(p._id);
+      if (photo) mine.add(photo);
+    }
+    if (out.length < min) return [];
+    mine.forEach((k) => shown.add(k));
+    return out;
+  };
+  const fresh = pick(home?.fresh);
+  // Rentals are chosen before the occasion rows (though shown below them) so the section keeps
+  // five pieces; the server sends extra rentals to choose from
+  const rentals = pick((home?.rentals || []).filter((p) => !shown.has(p._id)).slice(0, 5));
+  const rows = CATEGORIES.map((c) => ({ info: c, data: categories[c.value] && { ...categories[c.value], items: pick(categories[c.value].items, 2) } })).filter(
+    (r) => r.data?.items.length
+  );
+  const shownIds = [...shown].filter((k) => !k.includes("/"));
 
   return (
     <div className="flex flex-col">
       {/* HERO: two photos edge to edge with the message over them */}
       <section aria-label="Featured" className="relative bg-ink">
         <div className="grid grid-cols-1 sm:grid-cols-2 h-[460px] sm:h-[560px]">
-          {[heroLeft, heroRight].map((src, i) => (
-            <div key={i} className={`bg-night overflow-hidden ${i === 1 ? "hidden sm:block" : ""}`}>
+          {HERO_PHOTOS.map((photo, i) => (
+            <div key={photo.id} className={`bg-night overflow-hidden ${i === 1 ? "hidden sm:block" : ""}`}>
               {/* The first photo is the largest thing on screen, so it loads first */}
-              {src && <img src={thumb(src, 900)} srcSet={photoSrcSet(src, 900)} alt="" fetchPriority={i === 0 ? "high" : "auto"} className="w-full h-full object-cover" />}
+              <img
+                src={editorialSrc(photo, 800, 0.875)}
+                srcSet={editorialSrcSet(photo, 800, 0.875)}
+                sizes="(min-width: 640px) 50vw, 100vw"
+                alt=""
+                fetchPriority={i === 0 ? "high" : "auto"}
+                className="w-full h-full object-cover object-top"
+              />
             </div>
           ))}
         </div>
@@ -133,11 +163,13 @@ const Landing = () => {
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {CATEGORIES.map((c) => {
               const data = categories[c.value];
+              const photo = OCCASION_PHOTOS[c.value];
               return (
-                <Link key={c.value} to={`/explore?category=${c.value}`} className="group relative block aspect-[3/4] overflow-hidden bg-cream">
+                <Link key={c.value} to={`/explore?category=${c.value}`} className="group relative block aspect-[3/4] overflow-hidden bg-night">
                   <img
-                    src={cardImage(data?.cover, 320) || PLACEHOLDER_IMAGE}
-                    srcSet={cardSrcSet(data?.cover, 320)}
+                    src={editorialSrc(photo, 320, 4 / 3)}
+                    srcSet={editorialSrcSet(photo, 320, 4 / 3)}
+                    sizes="(min-width: 1024px) 16vw, (min-width: 640px) 33vw, 50vw"
                     alt=""
                     loading="lazy"
                     className="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-500"
@@ -166,9 +198,9 @@ const Landing = () => {
             New in
           </Heading>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-3 gap-y-6 sm:gap-x-4">
-            {home ? home.fresh.map((p) => <ProductCard key={p._id} product={p} />) : <CardRowSkeleton count={10} />}
+            {home ? fresh.map((p) => <ProductCard key={p._id} product={p} />) : <CardRowSkeleton count={10} />}
           </div>
-          {home?.fresh.length === 0 && <p className="text-center text-sm text-muted">No listings yet. Be the first to sell something.</p>}
+          {home && fresh.length === 0 && <p className="text-center text-sm text-muted">No listings yet. Be the first to sell something.</p>}
           <div className="mt-8 flex justify-center">
             <Link to="/explore" className="btn btn-dark">
               View everything
@@ -179,23 +211,24 @@ const Landing = () => {
 
       {/* PICK UP WHERE YOU LEFT OFF (only shown once something has been viewed) */}
       <Container className="pb-12 empty:hidden">
-        <RecentlyViewed centered />
+        {/* Waits for the page's own listings so it can leave those out */}
+        {home && <RecentlyViewed centered exclude={shownIds} />}
       </Container>
 
       {/* ONE ROW PER OCCASION */}
-      {rows.map((c, i) => (
-        <CategoryRow key={c.value} info={c} data={categories[c.value]} shaded={i % 2 === 0} />
+      {rows.map(({ info, data }, i) => (
+        <CategoryRow key={info.value} info={info} data={data} shaded={i % 2 === 0} />
       ))}
 
       {/* RENTALS */}
-      {home?.rentals.length > 0 && (
+      {rentals.length > 0 && (
         <section aria-labelledby="rent-h" className="py-12">
           <Container>
             <Heading id="rent-h" kicker="Booked days are blocked for everyone else">
               Rent for your next event
             </Heading>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-3 gap-y-6 sm:gap-x-4">
-              {home.rentals.map((p) => (
+              {rentals.map((p) => (
                 <ProductCard key={p._id} product={p} prefer="rent" />
               ))}
             </div>

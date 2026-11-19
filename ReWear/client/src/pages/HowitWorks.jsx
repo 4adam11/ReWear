@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import axios from "axios";
 import {
   Search,
   Ruler,
@@ -26,8 +25,7 @@ import {
   UserCheck,
 } from "lucide-react";
 
-import API from "../utils/api";
-import { cardImage, cardSrcSet } from "../utils/image";
+import { OCCASION_PHOTOS, editorialSrc, editorialSrcSet } from "../utils/editorial";
 import usePageTitle from "../hooks/usePageTitle";
 
 // ---------------------------------------------------------------------------
@@ -151,19 +149,13 @@ const Journey = ({ steps }) => (
 const HowItWorks = () => {
   usePageTitle("How it works", "How buying, renting and selling pre-loved Indian fashion works on ReWear: checked listings, rent by the day, offers, tracked delivery and problem reports.");
   const [tab, setTab] = useState("buy");
-  const [photos, setPhotos] = useState([]);
   const journey = JOURNEYS[tab];
-
-  // Three real listing photos for the banner
-  useEffect(() => {
-    axios
-      .get(`${API}/products/home`)
-      .then(({ data }) => {
-        const c = data.categories || {};
-        setPhotos([c.wedding?.cover, c.ethnic?.cover, c.streetwear?.cover || c.party?.cover].filter(Boolean));
-      })
-      .catch(() => {});
-  }, []);
+  // Banner: the Wedding, Ethnic and Streetwear photos from the home page tiles
+  const photos = [OCCASION_PHOTOS.wedding, OCCASION_PHOTOS.ethnic, OCCASION_PHOTOS.streetwear].map((p) => ({
+    key: p.id,
+    src: editorialSrc(p, 260, 4 / 3),
+    srcSet: editorialSrcSet(p, 260, 4 / 3),
+  }));
 
   return (
     <div className="flex flex-col">
@@ -192,9 +184,9 @@ const HowItWorks = () => {
 
           {photos.length === 3 && (
             <div className="hidden sm:grid grid-cols-3 gap-3" aria-hidden="true">
-              {photos.map((src, i) => (
-                <div key={src} className={`aspect-[3/4] overflow-hidden bg-night ${i === 1 ? "translate-y-8" : ""}`}>
-                  <img src={cardImage(src, 260)} srcSet={cardSrcSet(src, 260)} alt="" className="w-full h-full object-cover" />
+              {photos.map(({ key, src, srcSet }, i) => (
+                <div key={key} className={`aspect-[3/4] overflow-hidden bg-night ${i === 1 ? "translate-y-8" : ""}`}>
+                  <img src={src} srcSet={srcSet} sizes="15vw" alt="" className="w-full h-full object-cover" />
                 </div>
               ))}
             </div>

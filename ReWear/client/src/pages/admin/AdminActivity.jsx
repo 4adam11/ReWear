@@ -13,6 +13,12 @@ const LABELS = {
   unblock_user: "Unblocked user",
   refund_dispute: "Refunded buyer",
   reject_dispute: "Rejected report",
+  confirm_upi_payment: "Confirmed UPI payment",
+  take_down_listing: "Took down listing",
+  dismiss_reports: "Dismissed reports",
+  approve_verification: "Verified seller",
+  reject_verification: "Declined verification",
+  revoke_verification: "Removed verified badge",
 };
 
 const AdminActivity = () => {
