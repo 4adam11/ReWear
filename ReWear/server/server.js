@@ -37,6 +37,14 @@ for (const key of [
 
 const app = express();
 
+// Behind a host's proxy (Render, Railway, Nginx) every request arrives from the proxy, so the
+// rate limits would lump all visitors together. TRUST_PROXY=1 reads the visitor's real address
+// from the proxy's X-Forwarded-For header. Leave it unset locally, where there is no proxy.
+if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY) || 1);
+
+// What /api/health reports about the photo checker while it loads
+let photoCheck = "loading";
+
 const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
   .split(",")
   .map((o) => o.trim());
@@ -49,6 +57,12 @@ app.use(cors({ origin: allowedOrigins }));
 // Only photo uploads need big bodies; everything else is capped small to make abuse expensive
 app.use("/api/uploads", express.json({ limit: "8mb" }));
 app.use(express.json({ limit: "100kb" }));
+
+// For the host's health check and a quick look after deploying
+app.get("/api/health", (req, res) => {
+  const db = mongoose.connection.readyState === 1;
+  res.status(db ? 200 : 503).json({ ok: db, database: db ? "connected" : "down", photoCheck });
+});
 
 app.use("/api/auth", authRoutes);
 app.use("/api/products", productRoutes);
@@ -117,8 +131,14 @@ mongoose.connect(process.env.MONGO_URI)
     // The first run downloads them from Hugging Face, which can take a few minutes.
     console.log("Loading image moderation models...");
     loadModels()
-      .then(() => console.log("Image moderation ready"))
-      .catch((err) => console.error("Image moderation failed to load:", err.message));
+      .then(() => {
+        photoCheck = "ready";
+        console.log("Image moderation ready");
+      })
+      .catch((err) => {
+        photoCheck = "failed";
+        console.error("Image moderation failed to load:", err.message);
+      });
   })
   .catch((err) => {
     console.error("Mongo connection failed:", err.message);
