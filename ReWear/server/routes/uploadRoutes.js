@@ -57,7 +57,9 @@ router.post("/", protect, uploadLimiter, async (req, res) => {
   // Written for the admin: what the AI actually saw
   const aiNote = verdict.ok
     ? null
-    : `May not show clothing. Closest match: "${verdict.scores.topLabel}" (clothing confidence ${Math.round(verdict.scores.clothing * 100)}%).`;
+    : verdict.reason === "unchecked"
+      ? "Not checked by AI: the photo check is switched off on this server. Please look at this photo carefully."
+      : `May not show clothing. Closest match: "${verdict.scores.topLabel}" (clothing confidence ${Math.round(verdict.scores.clothing * 100)}%).`;
 
   await Upload.create({
     user: req.user._id,

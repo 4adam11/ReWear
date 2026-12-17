@@ -19,7 +19,7 @@ import chatRoutes from "./routes/chatRoutes.js";
 import reportRoutes from "./routes/reportRoutes.js";
 import Product from "./models/Product.js";
 import Order from "./models/Order.js";
-import { loadModels } from "./utils/imageModeration.js";
+import { loadModels, PHOTO_CHECK_ENABLED } from "./utils/imageModeration.js";
 
 // Fail fast instead of running with a missing or guessable secret
 for (const key of [
@@ -126,6 +126,12 @@ mongoose.connect(process.env.MONGO_URI)
     ], { updatePipeline: true });
     if (oldOrders.modifiedCount) console.log(`Moved ${oldOrders.modifiedCount} older orders into the order workflow`);
     app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+
+    if (!PHOTO_CHECK_ENABLED) {
+      photoCheck = "off";
+      console.log("Image moderation is switched off (PHOTO_CHECK=off): photos go to the admin unchecked");
+      return;
+    }
 
     // Load the image models in the background so the first upload isn't slow.
     // The first run downloads them from Hugging Face, which can take a few minutes.

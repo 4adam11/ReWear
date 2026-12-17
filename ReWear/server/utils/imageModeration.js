@@ -1,13 +1,25 @@
-import { pipeline, RawImage, env } from "@huggingface/transformers";
-
 // Both models run locally (no API keys). They download from Hugging Face once,
 // on first use, and are cached on disk after that.
 
-// Default cache is inside node_modules; a short path avoids Windows' 260-character
-// path limit (the ONNX runtime can't open model files past it) and survives reinstalls.
-if (process.env.MODEL_CACHE_DIR) {
-  env.cacheDir = process.env.MODEL_CACHE_DIR;
-}
+// PHOTO_CHECK=off skips the AI entirely, for hosts with too little memory for the models
+// (about 750 MB with the API, more than free hosting plans give). Photos are then stored
+// with a note asking the admin to check them by eye; admin review still decides every listing.
+export const PHOTO_CHECK_ENABLED = process.env.PHOTO_CHECK !== "off";
+
+// Loaded only when the check is on, so a server with it off never pays for the AI library
+let transformers;
+const loadTransformers = async () => {
+  if (!transformers) {
+    transformers = await import("@huggingface/transformers");
+    // Default cache is inside node_modules; a short path avoids Windows' 260-character
+    // path limit (the ONNX runtime can't open model files past it) and survives reinstalls.
+    if (process.env.MODEL_CACHE_DIR) {
+      transformers.env.cacheDir = process.env.MODEL_CACHE_DIR;
+    }
+  }
+  return transformers;
+};
+
 const NSFW_MODEL = process.env.NSFW_MODEL || "AdamCodd/vit-base-nsfw-detector";
 const CLIP_MODEL = process.env.CLIP_MODEL || "Xenova/clip-vit-base-patch32";
 
@@ -66,12 +78,16 @@ const STYLE_CONFIDENCE = Number(process.env.STYLE_CONFIDENCE || 0.75);
 let modelsPromise;
 
 export const loadModels = () => {
+  if (!PHOTO_CHECK_ENABLED) {
+    return Promise.reject(new Error("The photo check is switched off (PHOTO_CHECK=off)"));
+  }
   if (!modelsPromise) {
-    modelsPromise = Promise.all([
-      // Quantized (8-bit) versions: ~4x smaller downloads and memory, near-identical accuracy
-      pipeline("image-classification", NSFW_MODEL, { dtype: "q8" }),
-      pipeline("zero-shot-image-classification", CLIP_MODEL, { dtype: "q8" }),
-    ])
+    modelsPromise = loadTransformers()
+      .then(({ pipeline }) => Promise.all([
+        // Quantized (8-bit) versions: ~4x smaller downloads and memory, near-identical accuracy
+        pipeline("image-classification", NSFW_MODEL, { dtype: "q8" }),
+        pipeline("zero-shot-image-classification", CLIP_MODEL, { dtype: "q8" }),
+      ]))
       .then(([nsfw, clip]) => ({ nsfw, clip }))
       .catch((err) => {
         // Allow a retry on the next upload instead of caching the failure
@@ -89,8 +105,14 @@ const groupScore = (results, group) =>
     .reduce((sum, r) => sum + r.score, 0);
 
 // Returns { ok: true, scores } or { ok: false, reason, message, scores }
+// reason "unchecked" = the check is switched off; the photo is kept and flagged for the admin
 export const moderateImage = async (buffer) => {
+  if (!PHOTO_CHECK_ENABLED) {
+    return { ok: false, reason: "unchecked", message: "Not checked by AI", scores: {} };
+  }
+
   const { nsfw, clip } = await loadModels();
+  const { RawImage } = await loadTransformers();
 
   const image = await RawImage.fromBlob(new Blob([buffer]));
 
